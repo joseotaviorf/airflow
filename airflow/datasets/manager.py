@@ -208,6 +208,7 @@ class DatasetManager(LoggingMixin):
         stmt = stmt.on_conflict_do_update(
             index_elements=["dataset_id", "target_dag_id"],
             set_={"created_at": stmt.excluded.created_at},
+            where=(DatasetDagRunQueue.created_at < stmt.excluded.created_at),
         )
         session.execute(stmt, values)
 

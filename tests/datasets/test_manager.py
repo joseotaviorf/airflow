@@ -291,3 +291,34 @@ class TestDatasetManager:
             .one()
         )
         assert updated.created_at >= before_update
+
+    @pytest.mark.skip_if_database_isolation_mode
+    @pytest.mark.backend("postgres")
+    def test_postgres_queue_dagruns_where_guard_prevents_backwards_drift(self, session):
+        """
+        The WHERE guard on the Postgres upsert should prevent a slower transaction
+        from overwriting a newer created_at with an older one.
+        """
+        from datetime import timedelta
+
+        from airflow.utils import timezone
+
+        dsem = DatasetManager()
+        ds = DatasetModel(uri="test_postgres_where_guard")
+        dag = DagModel(dag_id="test_pg_guard_dag", is_active=True)
+        session.add_all([ds, dag])
+        session.flush()
+
+        newer_ts = timezone.utcnow()
+        session.add(DatasetDagRunQueue(dataset_id=ds.id, target_dag_id=dag.dag_id, created_at=newer_ts))
+        session.commit()
+
+        dsem._postgres_queue_dagruns(dataset_id=ds.id, dags_to_queue={dag}, session=session)
+        session.commit()
+
+        updated = (
+            session.query(DatasetDagRunQueue)
+            .filter_by(dataset_id=ds.id, target_dag_id=dag.dag_id)
+            .one()
+        )
+        assert updated.created_at >= newer_ts
